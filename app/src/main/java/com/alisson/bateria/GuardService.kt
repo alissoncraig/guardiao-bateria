@@ -27,9 +27,9 @@ class GuardService : Service() {
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_SCREEN_OFF -> Hibernator.onScreenOff(ctx)
-                Intent.ACTION_SCREEN_ON -> Hibernator.onScreenOn(ctx)
-                Intent.ACTION_BATTERY_CHANGED -> onBattery(intent)
+                Intent.ACTION_SCREEN_OFF -> safe("tela-off") { Hibernator.onScreenOff(ctx) }
+                Intent.ACTION_SCREEN_ON -> safe("tela-on") { Hibernator.onScreenOn(ctx) }
+                Intent.ACTION_BATTERY_CHANGED -> safe("bateria") { onBattery(intent) }
             }
         }
     }
@@ -47,8 +47,10 @@ class GuardService : Service() {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_BATTERY_CHANGED)
         }
-        ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        ShizukuShell.tryBind()
+        safe("registrar") {
+            ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
+        safe("bind") { ShizukuShell.tryBind() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
@@ -72,9 +74,11 @@ class GuardService : Service() {
 
         if (b.level != lastLevel || b.charging != lastCharging) {
             thread(name = "log") {
-                val log = BatteryLog.get(this)
-                log.insert(b)
-                Notifier.updateStatus(this, statusText(b, log.dischargeRatePerHour()))
+                safe("historico") {
+                    val log = BatteryLog.get(this)
+                    log.insert(b)
+                    Notifier.updateStatus(this, statusText(b, log.dischargeRatePerHour()))
+                }
             }
         }
         lastLevel = b.level
@@ -120,7 +124,9 @@ class GuardService : Service() {
 
     companion object {
         fun start(ctx: Context) {
-            ContextCompat.startForegroundService(ctx, Intent(ctx, GuardService::class.java))
+            safe("iniciar-servico") {
+                ContextCompat.startForegroundService(ctx, Intent(ctx, GuardService::class.java))
+            }
         }
 
         fun stop(ctx: Context) {

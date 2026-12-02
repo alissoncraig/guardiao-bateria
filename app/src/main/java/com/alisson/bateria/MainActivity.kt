@@ -2,6 +2,8 @@ package com.alisson.bateria
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -126,8 +128,11 @@ fun MainScreen(prefs: Prefs) {
     // Recarrega a lista quando o acesso de uso for concedido (para ordenar por consumo)
     val usageOk = remember(tick) { AppUsage.hasUsageAccess(ctx) }
     LaunchedEffect(usageOk) {
-        apps = withContext(Dispatchers.IO) { AppUsage.userApps(ctx) }
+        apps = withContext(Dispatchers.IO) {
+            safe("lista-apps") { AppUsage.userApps(ctx) } ?: emptyList()
+        }
     }
+    var errors by remember { mutableStateOf(CrashLog.read()) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp),
@@ -137,6 +142,21 @@ fun MainScreen(prefs: Prefs) {
         item {
             Text("Guardião de Bateria", style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold)
+        }
+        if (errors.isNotBlank()) item {
+            Section("⚠️ Erros registrados") {
+                Text("O app registrou erros. Toque em Copiar e cole a mensagem no chat.",
+                    style = MaterialTheme.typography.bodySmall)
+                Text(errors.takeLast(1500), style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        val cm = ctx.getSystemService(ClipboardManager::class.java)
+                        cm.setPrimaryClip(ClipData.newPlainText("erros", CrashLog.read()))
+                        toast(ctx, "Erro copiado")
+                    }) { Text("Copiar") }
+                    OutlinedButton(onClick = { CrashLog.clear(); errors = "" }) { Text("Limpar") }
+                }
+            }
         }
         item { StatusCard(info, prefs, tick) }
         item { PermissionsCard(tick) }

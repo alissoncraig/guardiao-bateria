@@ -8,8 +8,9 @@ import android.content.Intent
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
-        Notifier.createChannels(this)
-        ShizukuShell.init(this)
+        CrashLog.install(this)
+        safe("canais") { Notifier.createChannels(this) }
+        safe("shizuku-init") { ShizukuShell.init(this) }
     }
 }
 
@@ -27,6 +28,6 @@ class BootReceiver : BroadcastReceiver() {
             p.weForcedIdle = false
             p.hibernated = p.weDisabledWifi || p.weDisabledBt
         }
-        if (p.monitorEnabled) GuardService.start(context)
+        if (p.monitorEnabled) safe("boot-start") { GuardService.start(context) }
     }
 }

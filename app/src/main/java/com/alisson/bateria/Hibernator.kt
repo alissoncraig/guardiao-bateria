@@ -40,7 +40,7 @@ object Hibernator {
 
     fun onScreenOn(ctx: Context) {
         ctx.getSystemService(AlarmManager::class.java).cancel(alarmIntent(ctx))
-        if (Prefs(ctx).hibernated) thread(name = "restaurar") { restore(ctx) }
+        if (Prefs(ctx).hibernated) thread(name = "restaurar") { safe("restaurar") { restore(ctx) } }
     }
 
     @WorkerThread
@@ -109,7 +109,7 @@ object Hibernator {
                 Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
             return
         }
-        thread(name = "economia") {
+        thread(name = "economia") { safe("economia") {
             if (ShizukuShell.awaitReady() && ShizukuShell.run(ShellCommand.batterySaver(true)) != null) {
                 p.weEnabledSaver = true
                 Notifier.alert(ctx, Notifier.ALERT_LOW, "Bateria em $level%",
@@ -119,14 +119,16 @@ object Hibernator {
                     "Toque para ativar a Economia de energia.",
                     Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
             }
-        }
+        } }
     }
 
     fun onChargerConnected(ctx: Context) {
         val p = Prefs(ctx)
         if (p.weEnabledSaver) thread(name = "economia-off") {
-            if (ShizukuShell.awaitReady()) ShizukuShell.run(ShellCommand.batterySaver(false))
-            p.weEnabledSaver = false
+            safe("economia-off") {
+                if (ShizukuShell.awaitReady()) ShizukuShell.run(ShellCommand.batterySaver(false))
+                p.weEnabledSaver = false
+            }
         }
     }
 }
@@ -137,7 +139,7 @@ class HibernateAlarmReceiver : BroadcastReceiver() {
         val pending = goAsync()
         thread(name = "hibernar") {
             try {
-                Hibernator.hibernateNow(context.applicationContext)
+                safe("hibernar") { Hibernator.hibernateNow(context.applicationContext) }
             } finally {
                 pending.finish()
             }
