@@ -39,7 +39,7 @@ do cabo ADB, sem root e revogável a qualquer momento.
 ## Como gerar o APK (pelo celular, sem PC)
 1. Crie um repositório no GitHub e envie esta pasta.
 2. A aba **Actions** compila sozinha (workflow "Gerar APK", ~5 min).
-3. Abra a execução concluída → **Artifacts** → baixe `guardiao-bateria-apk` → descompacte → instale
+3. Abra github.com/alissoncraig/guardiao-bateria/releases/latest → toque em `GuardiaoBateria.apk` → instale.
    (permita "instalar apps desconhecidos" para o navegador/arquivos).
 
 Ou abra no Android Studio e clique em Run.
