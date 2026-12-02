@@ -96,6 +96,13 @@ object ShizukuShell {
         return isReady()
     }
 
+    /** Linhas de consumo por app (mAh desde a última carga), ou null. */
+    fun powerUsage(): String? = try {
+        service?.powerUsage()?.takeUnless { it.startsWith("ERR") }
+    } catch (e: Exception) {
+        null
+    }
+
     /** Executa um comando validado. Retorna a saída, ou null se falhou. */
     fun run(cmd: ShellCommand): String? {
         val s = service ?: run { tryBind(); return null }

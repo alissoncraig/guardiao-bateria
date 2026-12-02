@@ -127,7 +127,10 @@ fun MainScreen(prefs: Prefs) {
     }
     // Recarrega a lista quando o acesso de uso for concedido (para ordenar por consumo)
     val usageOk = remember(tick) { AppUsage.hasUsageAccess(ctx) }
-    LaunchedEffect(usageOk) {
+    val powerOk = remember(tick) { ShizukuShell.isReady() }
+    var reload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(usageOk, powerOk, reload) {
+        apps = null
         apps = withContext(Dispatchers.IO) {
             safe("lista-apps") { AppUsage.userApps(ctx) } ?: emptyList()
         }
@@ -166,6 +169,12 @@ fun MainScreen(prefs: Prefs) {
         item {
             Section("Apps para hibernar") {
                 Text(
+                    if (powerOk) "Ordenados por consumo de bateria desde a última carga."
+                    else "Ordenados por tempo de uso. Ative o Shizuku para ordenar pelo consumo real.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
                     "Marcados = restritos em segundo plano e encerrados quando a tela " +
                         "desliga. Evite marcar apps de mensagem que você precisa receber na hora " +
                         "(WhatsApp, banco com token, alarmes).",
@@ -177,6 +186,7 @@ fun MainScreen(prefs: Prefs) {
                         color = MaterialTheme.colorScheme.error)
                 }
                 if (apps == null) Text("Carregando apps…")
+                else TextButton(onClick = { reload++ }) { Text("Atualizar lista") }
             }
         }
         items(apps.orEmpty(), key = { it.pkg }) { app ->
@@ -198,11 +208,18 @@ fun MainScreen(prefs: Prefs) {
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(app.label)
+                    val detalhes = buildList {
+                        app.mah?.let { mah ->
+                            val pct = app.sharePct?.let { " (%.1f%%)".format(BR, it) } ?: ""
+                            add("%.1f mAh".format(BR, mah) + pct)
+                        }
+                        if (app.minutes24h > 0) add("${app.minutes24h} min de uso/24h")
+                    }.joinToString(" • ").ifEmpty { if (powerOk) "Sem consumo registrado" else app.pkg }
                     Text(
-                        if (app.minutes24h > 0) "${app.minutes24h} min de uso nas últimas 24h"
-                        else app.pkg,
+                        detalhes,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if ((app.sharePct ?: 0.0) >= 5.0) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 TextButton(onClick = {

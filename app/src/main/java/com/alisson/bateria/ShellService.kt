@@ -38,6 +38,40 @@ class ShellService() : IShellService.Stub() {
         }
     }
 
+    /**
+     * Lê "Estimated power use" do batterystats (desde a última carga) e devolve só as
+     * linhas por app ("UID u0a123: 45.6 ..."). O comando é fixo: nada vem de fora.
+     */
+    override fun powerUsage(): String {
+        return try {
+            val proc = ProcessBuilder("dumpsys", "batterystats").redirectErrorStream(true).start()
+            val sb = StringBuilder()
+            var inSection = false
+            var found = 0
+            proc.inputStream.bufferedReader().use { reader ->
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    val t = line.trim()
+                    if (!inSection) {
+                        if (t.startsWith("Estimated power use")) inSection = true
+                        continue
+                    }
+                    if (t.startsWith("UID ", ignoreCase = true)) {
+                        sb.append(t.take(200)).append('\n')
+                        found++
+                        if (sb.length > 100_000) break
+                    } else if (found > 0) {
+                        break // fim da seção de apps
+                    }
+                }
+            }
+            proc.destroy()
+            sb.toString()
+        } catch (e: Exception) {
+            "ERR ${e.javaClass.simpleName}"
+        }
+    }
+
     companion object {
         private val ALLOWED_BINARIES = setOf("am", "cmd", "svc", "dumpsys", "settings")
         private val SAFE_ARG = Regex("^[A-Za-z0-9_.\\-]{1,128}$")
