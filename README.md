@@ -1,64 +1,36 @@
-# Guardião de Bateria 🔋
+# Guardião de Bateria 🔋 (v2 — modo simples, sem Shizuku)
 
-App Android (8.0+) que monitora a bateria, protege a vida útil dela e hiberna o
-que gasta energia quando o celular está parado.
+App Android (8.0+) que monitora a bateria, protege a vida útil dela e mostra o que está
+drenando energia. Não precisa de root, Shizuku nem depuração ligada.
 
-## O que ele faz
-
-**Sempre (sem configuração extra)**
-- Nível, temperatura, tensão, corrente, saúde, ciclos (Android 14+) e gráfico das últimas 24h
+## Funções
+- Nível, temperatura, tensão, corrente, saúde, ciclos (Android 14+) e gráfico de 24h
 - Consumo médio (%/h) e tempo restante estimado
-- Aviso para tirar do carregador ao atingir o limite (padrão 80%): é o que mais prolonga a vida útil
-- Alerta de temperatura alta (padrão 40 °C), com dica diferente se estiver carregando
-- Aviso de bateria baixa com atalho para a Economia de energia
-- Capacidade estimada em mAh e % de desgaste (se você informar a capacidade de fábrica)
+- **Aviso para tirar do carregador** no limite (padrão 80%): é o que mais prolonga a vida útil
+- **Alerta de temperatura** (padrão 40 °C)
+- **Gasto com a tela desligada**: mede sozinho e avisa se passar do limite (padrão 2%/h)
+- **Ranking de apps** por tempo na tela + tempo em 2º plano, com botão **Restringir**
+  (abre a tela do app para marcar a bateria como "Restrito", uma vez só)
+- Bateria baixa: atalho para Economia de energia, ou **liga sozinho** se liberado (abaixo)
 - "Otimizar tela": desliga em 30 s + brilho automático
-- Ranking dos apps que você mais usa (com "Acesso de uso")
+- Registro de erros na tela, para diagnóstico
 
-**Modo avançado (com Shizuku)**
-- Após X minutos de tela desligada: **encerra os apps marcados**, **força o Doze profundo**
-  e, se quiser, desliga Wi-Fi/Bluetooth. Ao ligar a tela, desfaz só o que ele mesmo mudou.
-- Apps marcados ficam **restritos em segundo plano** (igual à opção "Restrita" do Android).
-- **Liga a Economia de energia sozinho** na bateria baixa e desliga ao conectar o carregador.
-- No carregador ele não desliga a rede (deixa backups e atualizações rodarem).
+## Economia automática (opcional, uma vez só)
+Num PC com ADB, com "Depuração USB" e "Depuração USB (Configurações de segurança)" ligadas:
 
-## Por que o Shizuku?
-O Android não deixa um app comum fechar outros apps nem desligar o Wi-Fi. As opções são
-root (inseguro, perde garantia) ou o **Shizuku**, que dá ao app o mesmo nível de acesso
-do cabo ADB, sem root e revogável a qualquer momento.
+    adb shell pm grant com.alisson.bateria android.permission.WRITE_SECURE_SETTINGS
+
+Depois desligue as Opções do desenvolvedor. A permissão continua após reiniciar.
 
 ## Segurança
 - **Sem permissão de INTERNET**: nada sai do celular. Sem backup na nuvem.
-- Nenhum comando livre: só uma lista fechada (`am force-stop`, `cmd appops`, `svc wifi/bluetooth`,
-  `dumpsys deviceidle`, `settings put global low_power`), com argumentos validados por regex.
-- Os comandos são executados sem shell (argumentos separados), então não há injeção.
-- Validação dupla: no app (`ShellCommand.kt`) e no processo privilegiado (`ShellService.kt`).
-- Apps do sistema, Google Play Services, telefone e o próprio Shizuku nunca podem ser encerrados.
-- Componentes internos não são exportados; o receptor de boot valida a ação recebida.
+- Nenhum componente exportado além da tela inicial e do receptor de boot (que valida a ação).
+- Não executa comandos nem pede acessibilidade.
 
-## Como gerar o APK (pelo celular, sem PC)
-1. Crie um repositório no GitHub e envie esta pasta.
-2. A aba **Actions** compila sozinha (workflow "Gerar APK", ~5 min).
-3. Abra github.com/alissoncraig/guardiao-bateria/releases/latest → toque em `GuardiaoBateria.apk` → instale.
-   (permita "instalar apps desconhecidos" para o navegador/arquivos).
+## Baixar
+github.com/alissoncraig/guardiao-bateria/releases/latest → `GuardiaoBateria.apk`.
+Cada push na `main` gera uma versão nova automaticamente.
 
-Ou abra no Android Studio e clique em Run.
-
-## Primeira configuração
-1. Abra o app e conceda as permissões do cartão **Permissões** (todas têm botão).
-   - "Rodar sem ser morto pelo sistema" é importante em Samsung/Xiaomi/Motorola.
-2. Instale o **Shizuku** (Play Store) → abra → "Iniciar via depuração sem fio"
-   (Opções do desenvolvedor → Depuração por Wi-Fi → parear). Volte ao app → **Permitir**.
-   - Sem root, o Shizuku precisa ser iniciado de novo após cada reinicialização do celular.
-3. Marque em **Apps para hibernar** os que mais gastam (redes sociais, jogos, lojas).
-   Não marque apps que precisam avisar na hora (WhatsApp, banco com token, despertador).
-
-## Estrutura
-| Arquivo | Função |
-|---|---|
-| `GuardService.kt` | Serviço leve por eventos: bateria, tela ligada/desligada, alertas |
-| `Hibernator.kt` | Hibernação/restauração e economia automática |
-| `ShellCommand.kt` / `ShellService.kt` | Lista fechada de comandos + execução privilegiada |
-| `ShizukuShell.kt` | Conexão com o Shizuku |
-| `BatteryReader.kt` / `BatteryLog.kt` | Leitura da bateria e histórico local (7 dias) |
-| `MainActivity.kt` | Interface (Jetpack Compose) |
+## Xiaomi / HyperOS
+Configurações → Apps → Guardião de Bateria → **Inicialização automática** ligada e
+**Economia de bateria → Sem restrições**, senão o sistema fecha o monitoramento.
