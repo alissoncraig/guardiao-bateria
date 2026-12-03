@@ -148,14 +148,16 @@ class GuardService : Service() {
 
     private fun statusText(b: BatteryInfo, rate: Double?): String {
         val br = Locale("pt", "BR")
-        val base = "${b.level}% • %.1f °C".format(br, b.tempC)
+        // Só os números passam pelo format; textos com "%" ficam fora dele.
+        val base = b.level.toString() + "% • " + String.format(br, "%.1f °C", b.tempC)
         return when {
-            b.charging -> "$base • carregando (${b.source})"
+            b.charging -> base + " • carregando (" + b.source + ")"
             rate != null && rate > 0 -> {
                 val h = b.level / rate
-                "$base • ~%.0fh %02.0fmin restantes".format(br, Math.floor(h), (h % 1) * 60)
+                base + " • ~" + String.format(br, "%.0fh %02.0fmin", Math.floor(h), (h % 1) * 60) +
+                    " restantes"
             }
-            else -> "$base • na bateria"
+            else -> base + " • na bateria"
         }
     }
 

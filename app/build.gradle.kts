@@ -12,8 +12,8 @@ android {
         applicationId = "com.alisson.bateria"
         minSdk = 26          // Android 8.0+
         targetSdk = 34
-        versionCode = 4
-        versionName = "2.0"
+        versionCode = 5
+        versionName = "2.0.1"
     }
 
     buildTypes {
