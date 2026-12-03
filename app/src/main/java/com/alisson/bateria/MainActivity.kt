@@ -17,7 +17,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,9 +32,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -55,7 +54,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +67,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -115,8 +112,6 @@ fun MainScreen(prefs: Prefs) {
     var info by remember { mutableStateOf(BatteryReader.read(ctx)) }
     var tick by remember { mutableIntStateOf(0) }
     var apps by remember { mutableStateOf<List<AppItem>?>(null) }
-    var selected by remember { mutableStateOf(prefs.hibernatedApps) }
-    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -125,11 +120,10 @@ fun MainScreen(prefs: Prefs) {
             tick++
         }
     }
-    // Recarrega a lista quando o acesso de uso for concedido (para ordenar por consumo)
+    // Recarrega a lista quando o acesso de uso for concedido
     val usageOk = remember(tick) { AppUsage.hasUsageAccess(ctx) }
-    val powerOk = remember(tick) { ShizukuShell.isReady() }
     var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(usageOk, powerOk, reload) {
+    LaunchedEffect(usageOk, reload) {
         apps = null
         apps = withContext(Dispatchers.IO) {
             safe("lista-apps") { AppUsage.userApps(ctx) } ?: emptyList()
@@ -162,26 +156,26 @@ fun MainScreen(prefs: Prefs) {
             }
         }
         item { StatusCard(info, prefs, tick) }
+        item { IdleCard(prefs, tick) }
         item { PermissionsCard(tick) }
         item { ProtectionCard(prefs) }
-        item { ScreenOffCard(prefs, tick) }
-        item { ActionsCard(prefs) }
+        item { ActionsCard(tick) }
         item {
-            Section("Apps para hibernar") {
+            Section("Apps que mais gastam") {
                 Text(
-                    if (powerOk) "Ordenados por consumo de bateria desde a última carga."
-                    else "Ordenados por tempo de uso. Ative o Shizuku para ordenar pelo consumo real.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
+                    "Ordenados pelo uso nas últimas 24h. Tempo em segundo plano pesa mais, " +
+                        "porque é o que drena a bateria sem você perceber.",
+                    style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    "Marcados = restritos em segundo plano e encerrados quando a tela " +
-                        "desliga. Evite marcar apps de mensagem que você precisa receber na hora " +
-                        "(WhatsApp, banco com token, alarmes).",
+                    "Para restringir: toque em Restringir → Bateria (ou Economia de bateria) → " +
+                        "Restrito / Restringir atividade em segundo plano. É só uma vez por app e " +
+                        "vale mesmo depois de reiniciar. Não restrinja WhatsApp, banco com token " +
+                        "nem despertador.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 if (!usageOk) {
-                    Text("Conceda \"Acesso de uso\" para ver quais apps você mais usa.",
+                    Text("Conceda \"Acesso de uso\" (em Permissões) para montar o ranking.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error)
                 }
@@ -190,47 +184,34 @@ fun MainScreen(prefs: Prefs) {
             }
         }
         items(apps.orEmpty(), key = { it.pkg }) { app ->
-            val checked = app.pkg in selected
             Row(
-                Modifier.fillMaxWidth().clickable {
-                    val now = !checked
-                    selected = if (now) selected + app.pkg else selected - app.pkg
-                    prefs.hibernatedApps = selected
-                    scope.launch(Dispatchers.IO) {
-                        if (ShizukuShell.isReady()) {
-                            ShizukuShell.run(ShellCommand.restrictBackground(app.pkg, now))
-                        }
-                    }
-                }.padding(vertical = 4.dp),
+                Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(checked = checked, onCheckedChange = null)
-                Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(app.label)
                     val detalhes = buildList {
-                        app.mah?.let { mah ->
-                            val pct = app.sharePct?.let { " (%.1f%%)".format(BR, it) } ?: ""
-                            add("%.1f mAh".format(BR, mah) + pct)
-                        }
-                        if (app.minutes24h > 0) add("${app.minutes24h} min de uso/24h")
-                    }.joinToString(" • ").ifEmpty { if (powerOk) "Sem consumo registrado" else app.pkg }
+                        if (app.foregroundMin > 0) add("${fmtMin(app.foregroundMin)} na tela")
+                        if (app.backgroundMin > 0) add("${fmtMin(app.backgroundMin)} em 2º plano")
+                    }.joinToString(" • ").ifEmpty { "Sem uso nas últimas 24h" }
                     Text(
                         detalhes,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if ((app.sharePct ?: 0.0) >= 5.0) MaterialTheme.colorScheme.error
+                        color = if (app.backgroundMin >= 60) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 TextButton(onClick = {
                     open(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         Uri.parse("package:${app.pkg}")))
-                }) { Text("Detalhes") }
+                }) { Text("Restringir") }
             }
         }
         item { TipsCard() }
     }
 }
+
+fun fmtMin(m: Long): String = if (m >= 60) "${m / 60}h${"%02d".format(m % 60)}" else "$m min"
 
 // ---------------------------------------------------------------- Cartões
 
@@ -301,6 +282,38 @@ fun LevelChart(rows: List<BatteryLog.Row>) {
 }
 
 @Composable
+fun IdleCard(prefs: Prefs, tick: Int) {
+    val rateX10 = remember(tick) { prefs.lastIdleRateX10 }
+    val minutes = remember(tick) { prefs.lastIdleMinutes }
+    val at = remember(tick) { prefs.lastIdleAt }
+    Section("Gasto com a tela desligada") {
+        if (rateX10 < 0) {
+            Text("Ainda sem medição. Ela é feita sozinha quando o celular fica 30 min ou mais " +
+                "bloqueado e fora do carregador.", style = MaterialTheme.typography.bodySmall)
+        } else {
+            val rate = rateX10 / 10.0
+            val (status, cor) = when {
+                rate <= 1.0 -> "Ótimo" to MaterialTheme.colorScheme.primary
+                rate <= 2.0 -> "Normal" to MaterialTheme.colorScheme.onSurface
+                else -> "Alto: algo está rodando em segundo plano" to MaterialTheme.colorScheme.error
+            }
+            Text("%.1f%% por hora".format(BR, rate), style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold, color = cor)
+            Text(status, color = cor)
+            Text(
+                "Última medição: ${fmtMin(minutes.toLong())} parado, em " +
+                    SimpleDateFormat("dd/MM HH:mm", BR).format(Date(at)),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (rate > 2.0) {
+                Text("Veja abaixo os apps com mais tempo em 2º plano e restrinja os que não " +
+                    "precisam avisar na hora.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
 fun PermissionsCard(tick: Int) {
     val ctx = LocalContext.current
     val pkg = ctx.packageName
@@ -313,17 +326,15 @@ fun PermissionsCard(tick: Int) {
     }
     val usage = remember(tick) { AppUsage.hasUsageAccess(ctx) }
     val writeSettings = remember(tick) { Settings.System.canWrite(ctx) }
-    val shizukuInstalled = remember(tick) { ShizukuShell.isInstalled(ctx) }
-    val shizukuRunning = remember(tick) { ShizukuShell.isRunning() }
-    val shizukuPerm = remember(tick) { ShizukuShell.hasPermission() }
-    val shizukuReady = remember(tick) { ShizukuShell.isReady() }
+    val saverOk = remember(tick) { PowerSaver.canControl(ctx) }
+    var showAdb by remember { mutableStateOf(false) }
 
     Section("Permissões") {
         PermRow("Notificações", notif) {
             open(ctx, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, pkg))
         }
-        PermRow("Rodar sem ser morto pelo sistema", batteryOpt) {
+        PermRow("Rodar sem ser fechado pelo sistema", batteryOpt) {
             open(ctx, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                 Uri.parse("package:$pkg")))
         }
@@ -333,28 +344,51 @@ fun PermissionsCard(tick: Int) {
         PermRow("Alterar config. de tela", writeSettings) {
             open(ctx, Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$pkg")))
         }
+        Text("No Xiaomi, ative também: Configurações → Apps → Guardião de Bateria → " +
+            "Inicialização automática, e Economia de bateria → Sem restrições.",
+            style = MaterialTheme.typography.bodySmall)
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        val (status, button) = when {
-            !shizukuInstalled -> "Não instalado" to "Instalar"
-            !shizukuRunning -> "Instalado, mas parado" to "Abrir Shizuku"
-            !shizukuPerm -> "Aguardando sua permissão" to "Permitir"
-            !shizukuReady -> "Conectando…" to null
-            else -> "Ativo ✔ — modo avançado liberado" to null
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (saverOk) "✅" else "➖")
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Economia automática (opcional)")
+                Text(if (saverOk) "Liberada" else "Precisa de um comando ADB, feito uma única vez",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!saverOk) TextButton(onClick = { showAdb = true }) { Text("Como") }
         }
-        Text("Shizuku (modo avançado): $status", fontWeight = FontWeight.Medium)
-        Text("Sem ele, o app monitora e avisa. Com ele, também hiberna apps, força o " +
-            "modo soneca e liga a economia sozinho.", style = MaterialTheme.typography.bodySmall)
-        if (button != null) {
-            OutlinedButton(onClick = {
-                when {
-                    !shizukuInstalled -> open(ctx, Intent(Intent.ACTION_VIEW,
-                        Uri.parse("market://details?id=${ShizukuShell.SHIZUKU_PACKAGE}")))
-                    !shizukuRunning -> ctx.packageManager
-                        .getLaunchIntentForPackage(ShizukuShell.SHIZUKU_PACKAGE)?.let { open(ctx, it) }
-                    else -> ShizukuShell.requestPermission()
+    }
+
+    if (showAdb) {
+        AlertDialog(
+            onDismissRequest = { showAdb = false },
+            title = { Text("Liberar economia automática") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Feito uma única vez, num computador com ADB. Depois pode desligar a " +
+                        "depuração para sempre (o gov.br volta a funcionar).")
+                    Text("1. Opções do desenvolvedor → ative Depuração USB e " +
+                        "Depuração USB (Configurações de segurança).")
+                    Text("2. Ligue o celular no PC pelo cabo e aceite a autorização.")
+                    Text("3. No PC, rode:")
+                    Text(PowerSaver.ADB_COMMAND, fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.bodySmall)
+                    Text("4. Desative as Opções do desenvolvedor.")
+                    Text("A permissão continua valendo após reiniciar e após atualizar o app.",
+                        style = MaterialTheme.typography.bodySmall)
                 }
-            }) { Text(button) }
-        }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val cm = ctx.getSystemService(ClipboardManager::class.java)
+                    cm.setPrimaryClip(ClipData.newPlainText("adb", PowerSaver.ADB_COMMAND))
+                    toast(ctx, "Comando copiado")
+                }) { Text("Copiar comando") }
+            },
+            dismissButton = { TextButton(onClick = { showAdb = false }) { Text("Fechar") } },
+        )
     }
 }
 
@@ -365,6 +399,7 @@ fun ProtectionCard(prefs: Prefs) {
     var limit by remember { mutableIntStateOf(prefs.chargeLimit) }
     var low by remember { mutableIntStateOf(prefs.lowLevel) }
     var temp by remember { mutableIntStateOf(prefs.tempLimit) }
+    var idle by remember { mutableIntStateOf(prefs.idleAlertX10 / 5) } // passos de 0,5 %/h
     var autoSaver by remember { mutableStateOf(prefs.autoSaver) }
     var design by remember {
         mutableStateOf(prefs.designCapacityMah.takeIf { it > 0 }?.toString() ?: "")
@@ -383,8 +418,17 @@ fun ProtectionCard(prefs: Prefs) {
         SliderRow("Alerta de temperatura em", temp, 35..50, 1, " °C") {
             temp = it; prefs.tempLimit = it
         }
+        Column {
+            Text("Alerta de gasto com tela desligada acima de: %.1f%%/h".format(BR, idle / 2.0))
+            Slider(
+                value = idle.toFloat(),
+                onValueChange = { idle = it.toInt(); prefs.idleAlertX10 = idle * 5 },
+                valueRange = 2f..10f,
+                steps = 7,
+            )
+        }
         SwitchRow("Economia automática na bateria baixa",
-            "Liga sozinha com Shizuku; sem ele, mostra um atalho.", autoSaver) {
+            "Liga sozinha se liberada (ver Permissões); senão, mostra um atalho.", autoSaver) {
             autoSaver = it; prefs.autoSaver = it
         }
         OutlinedTextField(
@@ -403,50 +447,9 @@ fun ProtectionCard(prefs: Prefs) {
 }
 
 @Composable
-fun ScreenOffCard(prefs: Prefs, tick: Int) {
-    var enabled by remember { mutableStateOf(prefs.hibernateEnabled) }
-    var delayMin by remember { mutableIntStateOf(prefs.hibernateDelayMin) }
-    var wifi by remember { mutableStateOf(prefs.wifiOff) }
-    var bt by remember { mutableStateOf(prefs.btOff) }
-    var doze by remember { mutableStateOf(prefs.forceDoze) }
-    val ready = remember(tick) { ShizukuShell.isReady() }
-
-    Section("Com a tela desligada") {
-        if (!ready) {
-            Text("Requer Shizuku ativo.", color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall)
-        }
-        SwitchRow("Hibernar automaticamente", null, enabled) {
-            enabled = it; prefs.hibernateEnabled = it
-        }
-        SliderRow("Após a tela desligada por", delayMin, 1..30, 0, " min") {
-            delayMin = it; prefs.hibernateDelayMin = it
-        }
-        SwitchRow("Forçar modo soneca profundo (Doze)",
-            "Maior economia. Notificações chegam em janelas periódicas.", doze) {
-            doze = it; prefs.forceDoze = it
-        }
-        SwitchRow("Desligar Wi-Fi", "Religa ao ligar a tela. Não atua no carregador.", wifi) {
-            wifi = it; prefs.wifiOff = it
-        }
-        SwitchRow("Desligar Bluetooth", "Cuidado se usa relógio ou fone.", bt) {
-            bt = it; prefs.btOff = it
-        }
-        val last = prefs.lastHibernateAt
-        if (last > 0) {
-            Text(
-                "Última hibernação: ${SimpleDateFormat("dd/MM HH:mm", BR).format(Date(last))} " +
-                    "(${prefs.lastStoppedApps} apps encerrados) • total: ${prefs.hibernateCount}",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-}
-
-@Composable
-fun ActionsCard(prefs: Prefs) {
+fun ActionsCard(tick: Int) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val saverOn = remember(tick) { PowerSaver.isOn(ctx) }
     Section("Ações rápidas") {
         Button(modifier = Modifier.fillMaxWidth(), onClick = {
             if (!Settings.System.canWrite(ctx)) {
@@ -460,14 +463,13 @@ fun ActionsCard(prefs: Prefs) {
         }) { Text("Otimizar tela (30 s + brilho automático)") }
 
         OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
-            scope.launch(Dispatchers.IO) {
-                val ok = ShizukuShell.isReady()
-                val n = if (ok) Hibernator.stopSelectedApps(ctx) else 0
-                withContext(Dispatchers.Main) {
-                    toast(ctx, if (ok) "$n apps encerrados" else "Shizuku não está ativo")
-                }
+            if (PowerSaver.canControl(ctx)) {
+                PowerSaver.set(ctx, !saverOn)
+                toast(ctx, if (saverOn) "Economia desligada" else "Economia ligada")
+            } else {
+                open(ctx, Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
             }
-        }) { Text("Encerrar agora os apps marcados (${prefs.hibernatedApps.size})") }
+        }) { Text(if (saverOn) "Desligar Economia de energia" else "Ligar Economia de energia") }
 
         OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
             open(ctx, Intent(Intent.ACTION_POWER_USAGE_SUMMARY))

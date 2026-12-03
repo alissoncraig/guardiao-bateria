@@ -21,6 +21,7 @@ object Notifier {
     const val ALERT_CHARGE = 10
     const val ALERT_LOW = 11
     const val ALERT_TEMP = 12
+    const val ALERT_IDLE = 13
 
     fun createChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)

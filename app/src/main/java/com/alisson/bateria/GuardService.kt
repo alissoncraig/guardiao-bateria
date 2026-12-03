@@ -27,8 +27,8 @@ class GuardService : Service() {
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_SCREEN_OFF -> safe("tela-off") { Hibernator.onScreenOff(ctx) }
-                Intent.ACTION_SCREEN_ON -> safe("tela-on") { Hibernator.onScreenOn(ctx) }
+                Intent.ACTION_SCREEN_OFF -> safe("tela-off") { onScreenOff() }
+                Intent.ACTION_SCREEN_ON -> safe("tela-on") { onScreenOn() }
                 Intent.ACTION_BATTERY_CHANGED -> safe("bateria") { onBattery(intent) }
             }
         }
@@ -50,7 +50,6 @@ class GuardService : Service() {
         safe("registrar") {
             ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         }
-        safe("bind") { ShizukuShell.tryBind() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
@@ -69,7 +68,10 @@ class GuardService : Service() {
         if (b.charging != lastCharging) {
             chargeLimitNotified = false
             lowNotified = false
-            if (b.charging && lastCharging == false) Hibernator.onChargerConnected(this)
+            if (b.charging) {
+                p.offValid = false // carregou com a tela desligada: medição não vale
+                if (lastCharging == false) PowerSaver.onChargerConnected(this)
+            }
         }
 
         if (b.level != lastLevel || b.charging != lastCharging) {
@@ -95,7 +97,7 @@ class GuardService : Service() {
         // 2) Bateria baixa: economia automática
         if (!b.charging && b.level <= p.lowLevel && !lowNotified) {
             lowNotified = true
-            Hibernator.onLowBattery(this, b.level)
+            PowerSaver.onLowBattery(this, b.level)
         }
 
         // 3) Temperatura: calor é o maior inimigo da bateria
@@ -106,6 +108,41 @@ class GuardService : Service() {
             else "Feche jogos/câmera/GPS e evite deixar o celular no sol."
             Notifier.alert(this, Notifier.ALERT_TEMP,
                 "Bateria quente: %.1f °C 🌡️".format(Locale("pt", "BR"), b.tempC), dica)
+        }
+    }
+
+    /** Começa a medir o gasto com a tela desligada. */
+    private fun onScreenOff() {
+        val b = BatteryReader.read(this)
+        val p = Prefs(this)
+        p.offAt = System.currentTimeMillis()
+        p.offLevel = b.level
+        p.offValid = !b.charging
+    }
+
+    /** Fecha a medição: quanto gastou por hora com a tela desligada. */
+    private fun onScreenOn() {
+        val p = Prefs(this)
+        if (!p.offValid || p.offLevel < 0) return
+        p.offValid = false
+        val b = BatteryReader.read(this)
+        if (b.charging) return
+        val minutes = (System.currentTimeMillis() - p.offAt) / 60_000
+        val drop = p.offLevel - b.level
+        if (minutes < 30 || drop < 0) return // período curto demais para medir bem
+        val rate = drop * 60.0 / minutes
+        p.lastIdleRateX10 = (rate * 10).toInt()
+        p.lastIdleMinutes = minutes.toInt()
+        p.lastIdleAt = System.currentTimeMillis()
+
+        val limit = p.idleAlertX10 / 10.0
+        if (minutes >= 60 && drop >= 3 && rate >= limit) {
+            val br = Locale("pt", "BR")
+            Notifier.alert(this, Notifier.ALERT_IDLE,
+                "Gasto alto com a tela desligada 🔎",
+                "Gastou %d%% em %.1fh parado (%.1f%%/h). O normal é até ~1%%/h. "
+                    .format(br, drop, minutes / 60.0, rate) +
+                    "Toque para ver quais apps rodaram em segundo plano.")
         }
     }
 

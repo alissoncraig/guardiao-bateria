@@ -10,7 +10,6 @@ class App : Application() {
         super.onCreate()
         CrashLog.install(this)
         safe("canais") { Notifier.createChannels(this) }
-        safe("shizuku-init") { ShizukuShell.init(this) }
     }
 }
 
@@ -22,12 +21,7 @@ class BootReceiver : BroadcastReceiver() {
             intent.action != Intent.ACTION_MY_PACKAGE_REPLACED
         ) return
         val p = Prefs(context)
-        // Após reiniciar, o Doze forçado já foi desfeito pelo sistema, mas Wi-Fi/Bluetooth
-        // continuam como estavam: mantém essas marcas para religar na próxima tela ligada.
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
-            p.weForcedIdle = false
-            p.hibernated = p.weDisabledWifi || p.weDisabledBt
-        }
+        p.offValid = false // medição de tela desligada não vale através de um reboot
         if (p.monitorEnabled) safe("boot-start") { GuardService.start(context) }
     }
 }

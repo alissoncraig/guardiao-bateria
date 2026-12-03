@@ -14,27 +14,18 @@ class Prefs(ctx: Context) {
     var tempLimit by int("temp_limit", 40)            // °C
     var autoSaver by bool("auto_saver", true)         // liga economia no nível baixo
     var designCapacityMah by int("design_mah", 0)     // capacidade de fábrica (opcional)
+    var idleAlertX10 by int("idle_alert_x10", 20)     // alerta de dreno c/ tela desligada (%/h ×10)
 
-    // --- Hibernação com a tela desligada ---
-    var hibernateEnabled by bool("hib_enabled", true)
-    var hibernateDelayMin by int("hib_delay", 5)
-    var wifiOff by bool("hib_wifi", false)
-    var btOff by bool("hib_bt", false)
-    var forceDoze by bool("hib_doze", true)
+    // --- Medição com a tela desligada ---
+    var offAt by long("off_at", 0L)
+    var offLevel by int("off_level", -1)
+    var offValid by bool("off_valid", false)
+    var lastIdleRateX10 by int("idle_rate_x10", -1)   // último dreno medido (%/h ×10)
+    var lastIdleMinutes by int("idle_minutes", 0)
+    var lastIdleAt by long("idle_at", 0L)
 
-    var hibernatedApps: Set<String>
-        get() = HashSet(sp.getStringSet("hib_apps", emptySet()) ?: emptySet())
-        set(v) = sp.edit().putStringSet("hib_apps", HashSet(v)).apply()
-
-    // --- Estado interno (o que o app mudou e precisa desfazer) ---
-    var hibernated by bool("st_hibernated", false)
-    var weDisabledWifi by bool("st_wifi", false)
-    var weDisabledBt by bool("st_bt", false)
-    var weForcedIdle by bool("st_idle", false)
+    // --- Estado interno ---
     var weEnabledSaver by bool("st_saver", false)
-    var lastHibernateAt by long("st_last_hib", 0L)
-    var hibernateCount by int("st_hib_count", 0)
-    var lastStoppedApps by int("st_last_stopped", 0)
 
     private fun bool(key: String, def: Boolean) = object : ReadWriteProperty<Any?, Boolean> {
         override fun getValue(thisRef: Any?, property: KProperty<*>) = sp.getBoolean(key, def)

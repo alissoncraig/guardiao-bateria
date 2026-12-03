@@ -12,8 +12,8 @@ android {
         applicationId = "com.alisson.bateria"
         minSdk = 26          // Android 8.0+
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "2.0"
     }
 
     buildTypes {
@@ -26,7 +26,6 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures {
         compose = true
-        aidl = true
         buildConfig = true
     }
 }
@@ -39,7 +38,4 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
-    // Shizuku: executa comandos com privilégio de "shell" (ADB) sem root
-    implementation("dev.rikka.shizuku:api:13.1.5")
-    implementation("dev.rikka.shizuku:provider:13.1.5")
 }
